@@ -212,6 +212,7 @@ coarsePointer.addEventListener('change',syncWalkUI);
 function validHit(hit){return !$('#cutaway').checked||hit.point.y<=clip.constant+.02;}
 renderer.domElement.addEventListener('dblclick',e=>{if(!ready||mode==='walk'||furnitureEditor?.enabled)return;pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);raycaster.setFromCamera(pointer,activeCamera);const hit=raycaster.intersectObjects(meshes,false).find(validHit);if(!hit)return;if(mode==='plan'){const p=hit.point.clone();changeMode('walk');camera.position.copy(p).add(new THREE.Vector3(0,1.65,0));walkY=camera.position.y;yaw=0;pitch=-.04;}else controls.target.copy(hit.point);});
 // Conservative broad phase for Android walking only. Exact mesh hits remain authoritative.
+const walkPreview=androidGraphics&&new URLSearchParams(location.search).get('walkPreview')==='1';
 const walkBounds=new WeakMap(),walkCandidates=[],walkHits=[];
 const walkProbeEnd=new THREE.Vector3(),walkDirection=new THREE.Vector3();
 function nearbyWalkMeshes(from,direction,distance){
@@ -235,7 +236,9 @@ function nearbyWalkMeshes(from,direction,distance){
  }
  return walkCandidates;
 }
-function canMove(from,delta){const distance=delta.length();if(distance<.00001)return true;walkDirection.copy(delta).divideScalar(distance);raycaster.set(from,walkDirection);raycaster.far=distance+.22;const blocked=raycaster.intersectObjects(androidGraphics?nearbyWalkMeshes(from,walkDirection,raycaster.far):meshes,false,walkHits).some(h=>validHit(h)&&(!h.object.material.transparent||h.object.userData.blocksMovement));walkHits.length=0;raycaster.far=Infinity;return !blocked;}
+function previewCanMove(from,delta){const distance=delta.length();if(distance<.00001)return true;walkDirection.copy(delta).divideScalar(distance);raycaster.set(from,walkDirection);raycaster.far=distance+.22;const blocked=raycaster.intersectObjects(nearbyWalkMeshes(from,walkDirection,raycaster.far),false,walkHits).some(h=>validHit(h)&&(!h.object.material.transparent||h.object.userData.blocksMovement));walkHits.length=0;raycaster.far=Infinity;return !blocked;}
+function stableCanMove(from,delta){const distance=delta.length();if(distance<.00001)return true;raycaster.set(from,delta.clone().normalize());raycaster.far=distance+.22;const blocked=raycaster.intersectObjects(meshes,false).some(h=>validHit(h)&&(!h.object.material.transparent||h.object.userData.blocksMovement));raycaster.far=Infinity;return !blocked;}
+const canMove=walkPreview?previewCanMove:stableCanMove;
 const movement=new THREE.Vector3(), axisY=new THREE.Vector3(0,1,0), delta=new THREE.Vector3();
 function moveWalk(dt){
  const x=touchNavigation.x+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
