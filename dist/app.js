@@ -211,7 +211,34 @@ compactViewport.addEventListener('change',syncLayout);
 coarsePointer.addEventListener('change',syncWalkUI);
 function validHit(hit){return !$('#cutaway').checked||hit.point.y<=clip.constant+.02;}
 renderer.domElement.addEventListener('dblclick',e=>{if(!ready||mode==='walk'||furnitureEditor?.enabled)return;pointer.set(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);raycaster.setFromCamera(pointer,activeCamera);const hit=raycaster.intersectObjects(meshes,false).find(validHit);if(!hit)return;if(mode==='plan'){const p=hit.point.clone();changeMode('walk');camera.position.copy(p).add(new THREE.Vector3(0,1.65,0));walkY=camera.position.y;yaw=0;pitch=-.04;}else controls.target.copy(hit.point);});
-function canMove(from,delta){const distance=delta.length();if(distance<.00001)return true;raycaster.set(from,delta.clone().normalize());raycaster.far=distance+.22;const blocked=raycaster.intersectObjects(meshes,false).some(h=>validHit(h)&&(!h.object.material.transparent||h.object.userData.blocksMovement));raycaster.far=Infinity;return !blocked;}
+// Conservative broad phase for Android walking only. Exact mesh hits remain authoritative.
+const walkPreview=androidGraphics&&new URLSearchParams(location.search).get('walkPreview')==='1';
+const walkBounds=new WeakMap(),walkCandidates=[],walkHits=[];
+const walkProbeEnd=new THREE.Vector3(),walkDirection=new THREE.Vector3();
+function nearbyWalkMeshes(from,direction,distance){
+ walkCandidates.length=0;walkProbeEnd.copy(from).addScaledVector(direction,distance);
+ const x0=Math.min(from.x,walkProbeEnd.x)-1e-5,x1=Math.max(from.x,walkProbeEnd.x)+1e-5;
+ const y0=from.y-1e-5,y1=from.y+1e-5;
+ const z0=Math.min(from.z,walkProbeEnd.z)-1e-5,z1=Math.max(from.z,walkProbeEnd.z)+1e-5;
+ for(const mesh of meshes){
+  if(mesh.isSkinnedMesh||mesh.isInstancedMesh||mesh.morphTargetInfluences||mesh.raycast!==THREE.Mesh.prototype.raycast){walkCandidates.push(mesh);continue;}
+  if(mesh.userData.interactiveDoor)mesh.updateWorldMatrix(true,false);
+  const geo=mesh.geometry;
+  if(!geo.boundingBox)geo.computeBoundingBox();
+  const world=mesh.matrixWorld;
+  let cached=walkBounds.get(mesh);
+  if(!cached){cached={geometry:null,matrix:new THREE.Matrix4(),box:new THREE.Box3()};walkBounds.set(mesh,cached);}
+  if(cached.geometry!==geo||!world.equals(cached.matrix)){
+   cached.geometry=geo;cached.matrix.copy(world);cached.box.copy(geo.boundingBox).applyMatrix4(world);
+  }
+  const {min,max}=cached.box;
+  if(!Number.isFinite(min.x+min.y+min.z+max.x+max.y+max.z)||(x0<=max.x&&x1>=min.x&&y0<=max.y&&y1>=min.y&&z0<=max.z&&z1>=min.z))walkCandidates.push(mesh);
+ }
+ return walkCandidates;
+}
+function previewCanMove(from,delta){const distance=delta.length();if(distance<.00001)return true;walkDirection.copy(delta).divideScalar(distance);raycaster.set(from,walkDirection);raycaster.far=distance+.22;const blocked=raycaster.intersectObjects(nearbyWalkMeshes(from,walkDirection,raycaster.far),false,walkHits).some(h=>validHit(h)&&(!h.object.material.transparent||h.object.userData.blocksMovement));walkHits.length=0;raycaster.far=Infinity;return !blocked;}
+function stableCanMove(from,delta){const distance=delta.length();if(distance<.00001)return true;raycaster.set(from,delta.clone().normalize());raycaster.far=distance+.22;const blocked=raycaster.intersectObjects(meshes,false).some(h=>validHit(h)&&(!h.object.material.transparent||h.object.userData.blocksMovement));raycaster.far=Infinity;return !blocked;}
+const canMove=walkPreview?previewCanMove:stableCanMove;
 const movement=new THREE.Vector3(), axisY=new THREE.Vector3(0,1,0), delta=new THREE.Vector3();
 function moveWalk(dt){
  const x=touchNavigation.x+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
