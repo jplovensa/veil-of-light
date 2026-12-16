@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {createCatalogueMaterials} from './catalogue-materials.js?v=soft-sofa-9-release';
-import {createRenderSystem,defaultQuality} from './render-quality.js?v=mobile-joystick-10';
+import {createRenderSystem,defaultQuality,androidGraphics} from './render-quality.js?v=tablet-frame-1';
 import {createBedsideLighting} from './bedside-lighting.js?v=soft-sofa-9-release';
 import {createDoorSystem} from './doors.js?v=soft-sofa-9-release';
 import {OrbitControls} from 'three/addons/OrbitControls.js';
@@ -16,7 +16,7 @@ const $=s=>document.querySelector(s), host=$('#viewport');
 const coarsePointer=matchMedia('(pointer: coarse)');
 const usesTouchControls=()=>compactViewport.matches||coarsePointer.matches;
 const scene=new THREE.Scene();scene.background=new THREE.Color('#dce0d2');scene.fog=new THREE.FogExp2('#dce0d2',.011);
-const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:false,powerPreference:defaultQuality()==='refined'?'high-performance':'low-power'});renderer.setPixelRatio(Math.min(devicePixelRatio,innerWidth<700?1:1.25));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;renderer.localClippingEnabled=true;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;host.appendChild(renderer.domElement);
+const renderer=new THREE.WebGLRenderer({antialias:!androidGraphics||defaultQuality()==='refined',preserveDrawingBuffer:false,powerPreference:defaultQuality()==='refined'||androidGraphics?'high-performance':'low-power'});renderer.setPixelRatio(Math.min(devicePixelRatio,innerWidth<700?1:1.25));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;renderer.localClippingEnabled=true;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;host.appendChild(renderer.domElement);
 const hemisphere=new THREE.HemisphereLight(0xe6edeb,0xb09a78,.65);scene.add(hemisphere);const sun=new THREE.DirectionalLight(0xffe6c2,3.6);sun.position.set(-25,8,-14);sun.target.position.set(-40,0,-6.5);sun.castShadow=true;sun.shadow.mapSize.set(defaultQuality()==='refined'?2048:1024,defaultQuality()==='refined'?2048:1024);Object.assign(sun.shadow.camera,{left:-10,right:10,top:10,bottom:-10,near:.5,far:65});sun.shadow.bias=-.00015;sun.shadow.normalBias=.012;sun.shadow.radius=3;scene.add(sun,sun.target);const fill=new THREE.DirectionalLight(0xdde9e7,.45);fill.position.set(-33.7,8,-17.3);fill.target.position.set(-41.7,0,-5.3);scene.add(fill,fill.target);
 const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.045,160);const planCamera=new THREE.OrthographicCamera(-10,10,10,-10,.01,2000);planCamera.up.set(0,0,-1);let activeCamera=camera;
 let dirty=true,contextLost=false;renderer.info.autoReset=false;function renderView(){if(contextLost)return;suppressTextures();renderer.info.reset();renderSystem.render(activeCamera,{mode,cutaway:$('#cutaway').checked});renderer.domElement.dataset.room=$('#room-view').value;renderer.domElement.dataset.mode=mode;renderer.domElement.dataset.scheme=currentScheme;renderer.domElement.dataset.camera=camera.position.toArray().map(v=>v.toFixed(3)).join(',');dirty=false;}
@@ -231,13 +231,19 @@ function moveWalk(dt){
   dirty=true;
  }
 }
-let previousFrame=0;
+let previousFrame=0,nextMobileFrame=0;
 function animate(){
  requestAnimationFrame(animate);
  if(document.hidden||contextLost)return;
  const stamp=performance.now();
- if(stamp-previousFrame<1000/30)return;
- previousFrame=stamp;
+ if(androidGraphics){
+  const interval=1000/30;
+  if(stamp+1<nextMobileFrame)return;
+  nextMobileFrame=nextMobileFrame&&stamp<nextMobileFrame+interval?nextMobileFrame+interval:stamp+interval;
+ }else{
+  if(stamp-previousFrame<1000/30)return;
+  previousFrame=stamp;
+ }
  const dt=Math.min(clock.getDelta(),.04);
  if(ready){
   bedside.update();
